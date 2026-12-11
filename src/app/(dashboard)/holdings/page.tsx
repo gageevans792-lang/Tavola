@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { TopBar } from '@/components/layout/TopBar';
 import { HoldingsTable } from '@/components/dashboard/HoldingsTable';
 import { Watchlist } from '@/components/dashboard/Watchlist';
+import { RobinhoodPanel } from '@/components/dashboard/RobinhoodPanel';
 import type { SyncedHolding } from '@/lib/alpaca/sync';
 import type { SentimentScore } from '@/lib/sentiment/engine';
 
@@ -152,6 +153,8 @@ export default function HoldingsPage() {
               />
             )}
           </div>
+
+          <RobinhoodPanel />
 
           {/* ── Watchlist (with typeahead) ────────────────────────────────── */}
           <section>
