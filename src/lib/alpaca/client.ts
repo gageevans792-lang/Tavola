@@ -127,6 +127,12 @@ export async function getTickerPrices(
   return result;
 }
 
+export function createUserAlpacaClient(keyId: string, secretKey: string, baseUrl?: string | null) {
+  const url = baseUrl ?? 'https://paper-api.alpaca.markets';
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return new Alpaca({ keyId, secretKey, baseUrl: url, paper: url.includes('paper') }) as any;
+}
+
 export async function getAccount(): Promise<AlpacaAccount> {
   return alpaca.getAccount() as Promise<AlpacaAccount>;
 }

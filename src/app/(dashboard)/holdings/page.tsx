@@ -60,6 +60,14 @@ export default function HoldingsPage() {
 
   useEffect(() => { loadPositions(); }, [loadPositions]);
 
+  // Auto-refresh every 60s when page is visible
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') loadPositions(true);
+    }, 60_000);
+    return () => clearInterval(interval);
+  }, [loadPositions]);
+
   // Auto-load sentiment after positions load
   useEffect(() => {
     if (!loading && holdings.length > 0) {
