@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
-type Section = 'profile' | 'strategy' | 'security' | 'notifications' | 'danger';
+type Section = 'profile' | 'strategy' | 'security' | 'notifications' | 'brokerages' | 'danger';
 
 type Msg = { type: 'success' | 'error'; text: string };
 
@@ -75,6 +75,7 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: 'strategy',      label: 'Strategy'      },
   { id: 'security',      label: 'Security'      },
   { id: 'notifications', label: 'Notifications' },
+  { id: 'brokerages',    label: 'Brokerages'    },
   { id: 'danger',        label: 'Danger Zone'   },
 ];
 
@@ -122,6 +123,16 @@ export default function SettingsPage() {
   const [deleteInput, setDeleteInput]         = useState('');
   const [deleteStep, setDeleteStep]           = useState<'idle' | 'confirm' | 'done'>('idle');
   const [deletingAccount, setDeletingAccount] = useState(false);
+
+  // Brokerages
+  const [alpacaConnected,    setAlpacaConnected]    = useState(false);
+  const [alpacaIsLive,       setAlpacaIsLive]       = useState(false);
+  const [alpacaLoading,      setAlpacaLoading]      = useState(false);
+  const [alpacaApiKey,       setAlpacaApiKey]       = useState('');
+  const [alpacaSecretKey,    setAlpacaSecretKey]    = useState('');
+  const [alpacaEnv,          setAlpacaEnv]          = useState<'paper' | 'live'>('paper');
+  const [alpacaMsg,          setAlpacaMsg]          = useState<Msg | null>(null);
+  const [disconnecting,      setDisconnecting]      = useState(false);
 
   // ── Load user ──────────────────────────────────────────────────────────────
 
@@ -185,6 +196,20 @@ export default function SettingsPage() {
           setMarginalRate(Math.round((s.marginal_rate ?? 0.24) * 100));
           setStateTaxEnabled(s.state_tax_enabled ?? false);
           setStateTaxRate(Math.round((s.state_tax_rate ?? 0) * 100));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // ── Load Alpaca connection status ──────────────────────────────────────────
+
+  useEffect(() => {
+    fetch('/api/brokerage/alpaca')
+      .then((r) => r.ok ? r.json() : null)
+      .then((d: { connected?: boolean; is_live?: boolean } | null) => {
+        if (d) {
+          setAlpacaConnected(d.connected ?? false);
+          setAlpacaIsLive(d.is_live ?? false);
         }
       })
       .catch(() => {});
@@ -291,6 +316,51 @@ export default function SettingsPage() {
     } finally {
       setSavingTax(false);
       setTimeout(() => setTaxMsg(null), 4000);
+    }
+  }
+
+  async function handleConnectAlpaca(e: React.FormEvent) {
+    e.preventDefault();
+    setAlpacaLoading(true);
+    setAlpacaMsg(null);
+    try {
+      const baseUrl = alpacaEnv === 'live'
+        ? 'https://api.alpaca.markets'
+        : 'https://paper-api.alpaca.markets';
+      const res = await fetch('/api/brokerage/alpaca', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ api_key: alpacaApiKey, secret_key: alpacaSecretKey, base_url: baseUrl }),
+      });
+      const data = await res.json() as { ok?: boolean; is_live?: boolean; error?: string };
+      if (!res.ok) throw new Error(data.error ?? 'Connection failed');
+      setAlpacaConnected(true);
+      setAlpacaIsLive(data.is_live ?? false);
+      setAlpacaApiKey('');
+      setAlpacaSecretKey('');
+      setAlpacaMsg({ type: 'success', text: 'Alpaca connected successfully.' });
+    } catch (err) {
+      setAlpacaMsg({ type: 'error', text: err instanceof Error ? err.message : 'Connection failed.' });
+    } finally {
+      setAlpacaLoading(false);
+      setTimeout(() => setAlpacaMsg(null), 6000);
+    }
+  }
+
+  async function handleDisconnectAlpaca() {
+    setDisconnecting(true);
+    setAlpacaMsg(null);
+    try {
+      const res = await fetch('/api/brokerage/alpaca', { method: 'DELETE' });
+      if (!res.ok) throw new Error('Disconnect failed');
+      setAlpacaConnected(false);
+      setAlpacaIsLive(false);
+      setAlpacaMsg({ type: 'success', text: 'Alpaca disconnected.' });
+    } catch {
+      setAlpacaMsg({ type: 'error', text: 'Could not disconnect. Please try again.' });
+    } finally {
+      setDisconnecting(false);
+      setTimeout(() => setAlpacaMsg(null), 4000);
     }
   }
 
@@ -734,6 +804,109 @@ export default function SettingsPage() {
                       />
                     </div>
                   </div>
+                </section>
+              )}
+
+              {/* ── Brokerages ── */}
+              {activeSection === 'brokerages' && (
+                <section className="bg-white border border-[#E2E8F0] p-4 sm:p-8">
+                  <h3 className="font-serif text-xl font-light text-[#0A1628] mb-2">Brokerages</h3>
+                  <p className="text-[13px] text-[#4A5568] mb-6">Connect your Alpaca account to trade with real or paper funds.</p>
+
+                  {alpacaConnected ? (
+                    <div className="space-y-4">
+                      <div className="flex items-center gap-3">
+                        <span className="h-2 w-2 rounded-full bg-[#166534]" />
+                        <span className="text-[13px] font-medium text-[#0A1628]">
+                          Connected to Alpaca ({alpacaIsLive ? 'Live' : 'Paper'})
+                        </span>
+                      </div>
+                      <button
+                        onClick={handleDisconnectAlpaca}
+                        disabled={disconnecting}
+                        className="border border-[#C41E3A] text-[#C41E3A] text-[11px] tracking-[0.2em] uppercase h-10 px-6 hover:bg-[#C41E3A]/5 transition-colors disabled:opacity-50"
+                      >
+                        {disconnecting ? 'Disconnecting…' : 'Disconnect'}
+                      </button>
+                      {alpacaMsg && (
+                        <p className={cn('text-xs', alpacaMsg.type === 'success' ? 'text-[#166534]' : 'text-[#C41E3A]')}>
+                          {alpacaMsg.text}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <form onSubmit={handleConnectAlpaca} className="space-y-6">
+                      <div>
+                        <label className="block text-[11px] tracking-[0.12em] uppercase text-[#0A1628]/40 mb-2">
+                          API Key
+                        </label>
+                        <input
+                          type="text"
+                          value={alpacaApiKey}
+                          onChange={(e) => setAlpacaApiKey(e.target.value)}
+                          className="w-full border-b border-[#E2E8F0] py-3 text-sm text-[#0A1628] outline-none focus:border-[#0A1628] bg-transparent transition-colors font-mono"
+                          placeholder="PKXXXXXXXXXXXXXXXX"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] tracking-[0.12em] uppercase text-[#0A1628]/40 mb-2">
+                          Secret Key
+                        </label>
+                        <input
+                          type="password"
+                          value={alpacaSecretKey}
+                          onChange={(e) => setAlpacaSecretKey(e.target.value)}
+                          className="w-full border-b border-[#E2E8F0] py-3 text-sm text-[#0A1628] outline-none focus:border-[#0A1628] bg-transparent transition-colors font-mono"
+                          placeholder="••••••••••••••••••••••••••••••••••••••••"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] tracking-[0.12em] uppercase text-[#0A1628]/40 mb-3">
+                          Account type
+                        </label>
+                        <div className="flex items-center gap-6">
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="radio"
+                              name="alpaca-env"
+                              value="paper"
+                              checked={alpacaEnv === 'paper'}
+                              onChange={() => setAlpacaEnv('paper')}
+                              className="accent-[#0A1628]"
+                            />
+                            <span className="text-[13px] text-[#0A1628]">Paper (simulation)</span>
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="radio"
+                              name="alpaca-env"
+                              value="live"
+                              checked={alpacaEnv === 'live'}
+                              onChange={() => setAlpacaEnv('live')}
+                              className="accent-[#0A1628]"
+                            />
+                            <span className="text-[13px] text-[#0A1628]">Live (real money)</span>
+                          </label>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-4 pt-2">
+                        <button
+                          type="submit"
+                          disabled={alpacaLoading}
+                          className="bg-[#0A1628] text-white text-[11px] tracking-[0.2em] uppercase h-10 px-6 hover:bg-[#1a2f4a] transition-colors disabled:opacity-50"
+                        >
+                          {alpacaLoading ? 'Connecting…' : 'Connect'}
+                        </button>
+                        {alpacaMsg && (
+                          <p className={cn('text-xs', alpacaMsg.type === 'success' ? 'text-[#166534]' : 'text-[#C41E3A]')}>
+                            {alpacaMsg.text}
+                          </p>
+                        )}
+                      </div>
+                    </form>
+                  )}
                 </section>
               )}
 

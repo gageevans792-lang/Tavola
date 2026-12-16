@@ -7,6 +7,7 @@ import {
   getPortfolioHistory,
   getTickerPrices,
 } from '@/lib/alpaca/client';
+import { createUserAlpacaClient, userAlpacaHeaders } from '@/lib/alpaca/user-client';
 import { isFounder } from '@/lib/founder';
 import type { SyncedHolding } from '@/lib/alpaca/sync';
 import type { AlpacaPosition } from '@/types';
@@ -276,8 +277,109 @@ export async function GET() {
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
   );
 
-  // ── Non-founder: compute portfolio from DB (no Alpaca account access) ───────
+  // ── Non-founder: check for user-connected Alpaca keys ────────────────────────
   if (!isFounder(user.id, user.email)) {
+    const { data: userKeys } = await supabaseAdmin
+      .from('user_alpaca_keys')
+      .select('api_key, secret_key, base_url, is_live')
+      .eq('user_id', user.id)
+      .eq('verified', true)
+      .maybeSingle() as { data: { api_key: string; secret_key: string; base_url: string; is_live: boolean } | null };
+
+    if (userKeys) {
+      // User has connected Alpaca — use their keys (mirror founder path)
+      const userAlpaca = createUserAlpacaClient(userKeys.api_key, userKeys.secret_key, userKeys.base_url);
+      const userHeaders = userAlpacaHeaders(userKeys.api_key, userKeys.secret_key);
+
+      let account: Awaited<ReturnType<typeof getAccount>>;
+      try {
+        account = await withTimeout(userAlpaca.getAccount(), 10_000, 'getAccount');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return NextResponse.json({ error: `Alpaca account unavailable: ${msg}` }, { status: 503 });
+      }
+
+      const equity          = parseFloat(account.equity);
+      const lastEquity      = parseFloat(account.last_equity);
+      const cash            = parseFloat(account.cash);
+      const buyingPower     = parseFloat(account.buying_power);
+      const longMarketValue = parseFloat(account.long_market_value ?? '0');
+      const portValue       = parseFloat(account.portfolio_value) || equity;
+      const dayPl           = equity - lastEquity;
+      const dayPlPct        = lastEquity > 0 ? (dayPl / lastEquity) * 100 : 0;
+      const totalReturn     = equity - PAPER_BASELINE;
+      const totalReturnPct  = (totalReturn / PAPER_BASELINE) * 100;
+
+      let positions: AlpacaPosition[] = [];
+      try {
+        positions = await withTimeout(userAlpaca.getPositions(), 10_000, 'getPositions');
+      } catch { /* non-fatal */ }
+
+      const holdings: SyncedHolding[] = positions.map((pos: AlpacaPosition) => {
+        const mv = parseFloat(pos.market_value);
+        return {
+          id:              pos.asset_id,
+          user_id:         user.id,
+          ticker:          pos.symbol,
+          name:            pos.symbol,
+          qty:             parseFloat(pos.qty),
+          avg_entry_price: parseFloat(pos.avg_entry_price),
+          current_price:   parseFloat(pos.current_price || pos.avg_entry_price),
+          market_value:    mv,
+          unrealized_pl:   parseFloat(pos.unrealized_pl || '0'),
+          unrealized_plpc: parseFloat(pos.unrealized_plpc || '0') * 100,
+          weight_pct:      portValue > 0 ? (mv / portValue) * 100 : 0,
+          updated_at:      new Date().toISOString(),
+        };
+      });
+      holdings.sort((a, b) => b.market_value - a.market_value);
+
+      let chart: PortfolioData['chart'];
+      try {
+        const histRes = await fetch(
+          `${userKeys.base_url}/v2/account/portfolio/history?period=1M&timeframe=1D`,
+          { headers: userHeaders },
+        );
+        if (histRes.ok) {
+          const history = await histRes.json() as { timestamp?: number[]; equity?: number[] };
+          const timestamps = history.timestamp ?? [];
+          const equities   = history.equity    ?? [];
+          const firstNonZero = equities.find((v) => v > 0) ?? equity;
+          chart = timestamps.length > 0
+            ? timestamps.map((ts, i) => ({
+                date:  new Date(ts * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+                value: equities[i] > 0 ? equities[i] : firstNonZero,
+              }))
+            : buildFlatChart(equity);
+        } else {
+          chart = buildFlatChart(equity);
+        }
+      } catch {
+        chart = buildFlatChart(equity);
+      }
+
+      return NextResponse.json(
+        {
+          equity,
+          last_equity:       lastEquity,
+          cash,
+          buying_power:      buyingPower,
+          long_market_value: longMarketValue,
+          portfolio_value:   portValue,
+          day_pl:            dayPl,
+          day_pl_pct:        dayPlPct,
+          total_return:      totalReturn,
+          total_return_pct:  totalReturnPct,
+          chart,
+          allocation:        buildAllocation(positions, portValue),
+          holdings,
+          positions_synced:  positions.length,
+        } satisfies PortfolioData,
+        { headers: { 'X-Tavola-Mode': 'user-alpaca' } },
+      );
+    }
+
+    // No connected keys — fall through to simulated portfolio
     const resp = await buildSimulatedPortfolio(user.id, supabaseAdmin);
     resp.headers.set('X-Tavola-Mode', 'simulated');
     return resp;
