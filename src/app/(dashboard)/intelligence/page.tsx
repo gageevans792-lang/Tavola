@@ -8,6 +8,28 @@ import type { IntelligenceResponse, HoldingAnalysis, RebalancingSuggestion, Corr
 import type { SentimentScore } from '@/lib/sentiment/engine';
 import type { InstitutionalSignal } from '@/types';
 
+// ── Daily Briefing types ──────────────────────────────────────────────────────
+
+interface DailyBriefingRec {
+  ticker:     string;
+  thesis:     string;
+  confidence: number;
+}
+
+interface DailyBriefing {
+  briefing_date: string;
+  buys:          DailyBriefingRec[];
+  avoids:        DailyBriefingRec[];
+  outlook:       string;
+  portfolio_impact?: string | null;
+}
+
+interface BriefingResponse {
+  briefing: DailyBriefing | null;
+  source?:  string;
+  error?:   string;
+}
+
 // ── Weekly Letter types ───────────────────────────────────────────────────────
 
 interface LetterResponse {
@@ -138,6 +160,67 @@ function WeeklyLetterSection() {
         )}
       </div>
     </div>
+  );
+}
+
+// ── Market Overview Section ───────────────────────────────────────────────────
+
+function MarketOverviewSection({ briefing, loading }: { briefing: DailyBriefing | null; loading: boolean }) {
+  if (loading) {
+    return (
+      <section className="bg-white border-b border-[#E2E8F0]">
+        <div className="px-4 sm:px-6 py-4 border-b border-[#E2E8F0]">
+          <p className="text-[10px] tracking-[0.18em] uppercase text-[#4A5568]">Market Overview</p>
+          <p className="text-[9px] text-[#4A5568]/60 mt-0.5">Today&apos;s macro briefing</p>
+        </div>
+        <div className="px-4 sm:px-6 py-5 space-y-2">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="h-3 animate-pulse bg-[#E2E8F0] rounded" style={{ width: `${90 - i * 10}%` }} />
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (!briefing) return null;
+
+  return (
+    <section className="bg-white border-b border-[#E2E8F0]">
+      <div className="px-4 sm:px-6 py-4 border-b border-[#E2E8F0]">
+        <p className="text-[10px] tracking-[0.18em] uppercase text-[#4A5568]">Market Overview</p>
+        <p className="text-[9px] text-[#4A5568]/60 mt-0.5">Today&apos;s macro briefing — {briefing.briefing_date}</p>
+      </div>
+
+      <div className="px-4 sm:px-6 py-5">
+        <p className="font-serif text-[14px] font-light leading-relaxed text-[#0A1628] mb-4">
+          {briefing.outlook}
+        </p>
+
+        {briefing.portfolio_impact && (
+          <div className="border-l-2 border-[#B8960C] pl-4 mt-4">
+            <p className="text-[10px] tracking-[0.18em] uppercase text-[#B8960C] mb-2">Portfolio Impact</p>
+            <p className="text-[13px] text-[#4A5568] leading-relaxed">{briefing.portfolio_impact}</p>
+          </div>
+        )}
+
+        <div className="mt-4 flex flex-wrap gap-3">
+          {briefing.buys.slice(0, 3).map((rec) => (
+            <div key={rec.ticker} className="flex items-center gap-2 bg-[#16A34A]/5 border border-[#16A34A]/20 px-3 py-1.5">
+              <span className="text-[9px] tracking-[0.12em] uppercase font-semibold text-[#16A34A]">BUY</span>
+              <span className="text-[12px] font-semibold text-[#0A1628]">{rec.ticker}</span>
+              <span className="text-[9px] text-[#4A5568]">{rec.confidence}%</span>
+            </div>
+          ))}
+          {briefing.avoids.slice(0, 3).map((rec) => (
+            <div key={rec.ticker} className="flex items-center gap-2 bg-[#C41E3A]/5 border border-[#C41E3A]/20 px-3 py-1.5">
+              <span className="text-[9px] tracking-[0.12em] uppercase font-semibold text-[#C41E3A]">AVOID</span>
+              <span className="text-[12px] font-semibold text-[#0A1628]">{rec.ticker}</span>
+              <span className="text-[9px] text-[#4A5568]">{rec.confidence}%</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -564,6 +647,10 @@ export default function IntelligencePage() {
   const [error,          setError]          = useState(false);
   const [expandedTicker, setExpandedTicker] = useState<string | null>(null);
 
+  // Market Overview (daily briefing)
+  const [briefing,        setBriefing]        = useState<DailyBriefing | null>(null);
+  const [briefingLoading, setBriefingLoading] = useState(true);
+
   // Sentiment Intelligence
   const [sentimentScores,  setSentimentScores]  = useState<SentimentScore[]>([]);
   const [sentimentLoading, setSentimentLoading] = useState(false);
@@ -591,6 +678,19 @@ export default function IntelligencePage() {
     } finally {
       setLoading(false);
       setRefreshing(false);
+    }
+  }, []);
+
+  const fetchBriefing = useCallback(async () => {
+    setBriefingLoading(true);
+    try {
+      const res = await fetch('/api/ai/intelligence/daily-briefing');
+      if (res.ok) {
+        const d: BriefingResponse = await res.json();
+        setBriefing(d.briefing ?? null);
+      }
+    } catch { /* non-fatal */ } finally {
+      setBriefingLoading(false);
     }
   }, []);
 
@@ -622,7 +722,8 @@ export default function IntelligencePage() {
   useEffect(() => {
     fetchIntelligence();
     fetchAttribution();
-  }, [fetchIntelligence, fetchAttribution]);
+    fetchBriefing();
+  }, [fetchIntelligence, fetchAttribution, fetchBriefing]);
 
   // ── Derived ──────────────────────────────────────────────────────────────────
 
@@ -723,6 +824,19 @@ export default function IntelligencePage() {
           </div>
         ) : (
         <div className="mx-auto max-w-7xl divide-y divide-[#E2E8F0]">
+
+          {/* ── Market Overview ─────────────────────────────────────────────── */}
+          <MarketOverviewSection briefing={briefing} loading={briefingLoading} />
+
+          {/* ── Your Portfolio label ─────────────────────────────────────────── */}
+          <div className="bg-[#F8F9FA] px-4 sm:px-6 py-3 border-b border-[#E2E8F0]">
+            <p className="text-[10px] tracking-[0.25em] uppercase text-[#B8960C] font-medium">Your Portfolio Analysis</p>
+            {!hasHoldings && (
+              <p className="text-[12px] text-[#4A5568] mt-1">
+                No holdings found. <a href="/dashboard" className="underline text-[#B8960C]">Add positions</a> to unlock personalized AI analysis.
+              </p>
+            )}
+          </div>
 
           {/* ── S1: Portfolio Health Score ──────────────────────────────────── */}
           <section className="bg-[#0A1628] px-4 sm:px-6 py-8 sm:py-10">

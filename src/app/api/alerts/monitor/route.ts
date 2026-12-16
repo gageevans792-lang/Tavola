@@ -53,7 +53,7 @@ export async function GET(req: NextRequest) {
     // Today's date string for deduplication
     const todayStr = new Date().toISOString().slice(0, 10);
 
-    // 3. Fetch positions once (shared Alpaca account in paper mode)
+    // 3. Fetch positions once (shared Alpaca account for intraday change data)
     let positions: Awaited<ReturnType<typeof getPositions>> = [];
     try {
       positions = await getPositions();
@@ -61,11 +61,17 @@ export async function GET(req: NextRequest) {
       console.error('[alerts/monitor] positions error:', err instanceof Error ? err.message : err);
     }
 
+    // Build intraday change map from Alpaca positions (ticker → change_today decimal)
+    const intradayMap = new Map<string, number>();
+    for (const pos of positions) {
+      intradayMap.set(pos.symbol, parseFloat(pos.change_today));
+    }
+
     // Check VIXY for VIX proxy
     const vixyPosition = positions.find((p) => p.symbol === 'VIXY');
     const vixyPrice = vixyPosition ? parseFloat(vixyPosition.current_price) : 0;
 
-    // 4. For each user, compute alerts
+    // 4. For each user, load their actual holdings and compute alerts
     for (const userId of userIds) {
       const notificationsToInsert: Array<{
         user_id: string;
@@ -75,8 +81,17 @@ export async function GET(req: NextRequest) {
         ticker: string | null;
       }> = [];
 
-      for (const pos of positions) {
-        const changePct = parseFloat(pos.change_today); // decimal like 0.05
+      // Load this user's holdings from DB for user-specific alerts
+      const { data: userHoldings } = await supabase
+        .from('holdings')
+        .select('ticker, market_value')
+        .eq('user_id', userId);
+
+      const userTickers = new Set((userHoldings ?? []).map((h: { ticker: string }) => h.ticker));
+
+      // Only alert on positions the user actually holds
+      for (const [symbol, changePct] of intradayMap) {
+        if (!userTickers.has(symbol)) continue;
 
         // Risk alert: day change < -5%
         if (changePct < -0.05) {
@@ -84,9 +99,9 @@ export async function GET(req: NextRequest) {
           notificationsToInsert.push({
             user_id: userId,
             type:    'risk',
-            title:   `Risk Alert: ${pos.symbol} dropped ${pct}%`,
-            message: `Your ${pos.symbol} position dropped ${pct}% today. Tavola AI is monitoring and will adjust if needed.`,
-            ticker:  pos.symbol,
+            title:   `Risk Alert: ${symbol} dropped ${pct}%`,
+            message: `Your ${symbol} position dropped ${pct}% today. Tavola AI is monitoring and will adjust if needed.`,
+            ticker:  symbol,
           });
         }
 
@@ -96,15 +111,28 @@ export async function GET(req: NextRequest) {
           notificationsToInsert.push({
             user_id: userId,
             type:    'profit',
-            title:   `Profit Alert: ${pos.symbol} up ${pct}%`,
-            message: `Consider taking partial gains on ${pos.symbol}, which is up ${pct}% today.`,
-            ticker:  pos.symbol,
+            title:   `Profit Alert: ${symbol} up ${pct}%`,
+            message: `Consider taking partial gains on ${symbol}, which is up ${pct}% today.`,
+            ticker:  symbol,
+          });
+        }
+
+        // Significant intraday move alert: ±5% (not already caught above)
+        if (Math.abs(changePct) >= 0.05 && changePct > -0.05 && changePct <= 0.08) {
+          const pct = fmtPct(changePct);
+          const direction = changePct > 0 ? 'up' : 'down';
+          notificationsToInsert.push({
+            user_id: userId,
+            type:    'move',
+            title:   `Move Alert: ${symbol} ${direction} ${pct}% today`,
+            message: `Your ${symbol} position has moved ${direction} ${pct}% intraday. Review your position.`,
+            ticker:  symbol,
           });
         }
       }
 
-      // VIX proxy alert (VIXY > 25)
-      if (vixyPrice > 25) {
+      // VIX proxy alert (VIXY > 25) — only if user has any holdings
+      if (vixyPrice > 25 && userTickers.size > 0) {
         notificationsToInsert.push({
           user_id: userId,
           type:    'market',

@@ -218,13 +218,49 @@ export async function GET(req: NextRequest) {
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-    if (!data) {
-      // No briefing yet for today — generate one on-demand
-      const briefing = await generateBriefing();
-      return NextResponse.json({ briefing, source: 'fresh' });
+    const briefing = data ?? await generateBriefing();
+    const source   = data ? 'cached' : 'fresh';
+
+    // ── Portfolio Impact: personalized section for users with holdings ────────
+    let portfolio_impact: string | null = null;
+    try {
+      const { data: holdings } = await supabase
+        .from('holdings')
+        .select('ticker, name, market_value, unrealized_plpc, weight_pct')
+        .eq('user_id', user.id)
+        .order('market_value', { ascending: false })
+        .limit(5);
+
+      if (holdings && holdings.length > 0) {
+        const holdingsList = holdings
+          .map((h) => {
+            const plPct = (Number(h.unrealized_plpc) * 100).toFixed(1);
+            const weight = Number(h.weight_pct).toFixed(1);
+            const mv = Number(h.market_value).toLocaleString('en-US', { maximumFractionDigits: 0 });
+            return `${h.ticker} (${weight}% weight, $${mv}, P&L ${plPct}%)`;
+          })
+          .join(', ');
+
+        const impactResp = await anthropic.messages.create({
+          model:      'claude-haiku-5-5',
+          max_tokens: 300,
+          system:     'You are a portfolio advisor. Be direct and specific. No em dashes. 2-3 sentences only.',
+          messages: [{
+            role:    'user',
+            content: `Today's market outlook: ${briefing.outlook}\n\nUser's top holdings: ${holdingsList}\n\nIn 2-3 sentences, explain how today's specific market conditions affect these exact positions. Reference the tickers by name.`,
+          }],
+        });
+
+        const block = impactResp.content[0];
+        if (block.type === 'text') {
+          portfolio_impact = block.text;
+        }
+      }
+    } catch (err) {
+      console.warn('[daily-briefing] portfolio impact error:', err instanceof Error ? err.message : err);
     }
 
-    return NextResponse.json({ briefing: data, source: 'cached' });
+    return NextResponse.json({ briefing: { ...briefing, portfolio_impact }, source });
   } catch (err) {
     console.error('[daily-briefing]', err instanceof Error ? err.message : err);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
