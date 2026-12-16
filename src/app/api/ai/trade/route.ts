@@ -114,7 +114,17 @@ export async function POST(req: NextRequest) {
     const assessment = block.type === 'text' ? block.text : '';
 
     // ── 4. Place order ──────────────────────────────────────────────────────────
-    const order = await placeMarketOrder(symbol, action, qty);
+    let order: Awaited<ReturnType<typeof placeMarketOrder>>;
+    try {
+      order = await placeMarketOrder(symbol, action, qty);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('[ai/trade] Alpaca order failed:', msg);
+      return NextResponse.json(
+        { error: `Order placement unavailable: ${msg}`, code: 'ALPACA_UNAVAILABLE' },
+        { status: 503 },
+      );
+    }
 
     // ── 5. Log trade to Supabase (best-effort) ──────────────────────────────────
     const tradeInsert = await supabase.from('trades').insert({
