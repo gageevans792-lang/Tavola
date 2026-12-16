@@ -57,18 +57,22 @@ function OutcomePct({ value }: { value: number | null }) {
 export default function RecommendationsPage() {
   const [allRecs,    setAllRecs]    = useState<Rec[]>([]);
   const [loading,    setLoading]    = useState(true);
+  const [error,      setError]      = useState<string | null>(null);
   const [filter,     setFilter]     = useState<Filter>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [page,       setPage]       = useState(0);
 
   const fetchRecs = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch('/api/recommendations?status=all&limit=500');
-      if (!res.ok) return;
+      if (!res.ok) throw new Error(`Failed to load recommendations (${res.status})`);
       const data = await res.json() as { recommendations: Rec[] };
       setAllRecs(data.recommendations ?? []);
-    } catch { /* non-fatal */ } finally {
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load recommendations.');
+    } finally {
       setLoading(false);
     }
   }, []);
@@ -170,6 +174,19 @@ export default function RecommendationsPage() {
               </button>
             ))}
           </div>
+
+          {/* ── Error ─────────────────────────────────────────────────────────── */}
+          {error && (
+            <div className="bg-white border border-[#E2E8F0] border-l-2 border-l-[#991b1b] px-6 py-4 flex items-center justify-between">
+              <p className="text-sm text-[#991b1b]">{error}</p>
+              <button
+                onClick={fetchRecs}
+                className="text-[11px] tracking-[0.1em] uppercase text-[#991b1b] border border-[#991b1b]/30 px-3 py-1 hover:bg-[#991b1b]/5 transition-colors"
+              >
+                Retry
+              </button>
+            </div>
+          )}
 
           {/* ── Table ─────────────────────────────────────────────────────────── */}
           {loading ? (
