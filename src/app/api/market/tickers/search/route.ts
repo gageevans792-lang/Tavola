@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAssets, getAsset } from '@/lib/alpaca/client';
+import { createClient } from '@/lib/supabase/server';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -31,6 +32,10 @@ async function getOrFetchAssets(): Promise<TickerSuggestion[]> {
 // ── GET /api/market/tickers/search?q= ────────────────────────────────────────
 
 export async function GET(req: NextRequest) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
   const q = (req.nextUrl.searchParams.get('q') ?? '').trim().toUpperCase();
   if (!q) return NextResponse.json({ results: [] as TickerSuggestion[] });
 
