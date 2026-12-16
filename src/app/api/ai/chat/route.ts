@@ -102,6 +102,24 @@ export async function POST(req: NextRequest) {
     if (portfolioCtxRes.status === 'fulfilled') {
       const { equity, cash, posLines } = portfolioCtxRes.value;
       portfolioContext = `\nClient Portfolio:\nEquity: $${equity.toFixed(2)} | Cash: $${cash.toFixed(2)}\nPositions:\n${posLines || '(no positions)'}`;
+    } else {
+      // Alpaca unavailable — fall back to cached holdings table
+      const { data: holdings } = await supabase
+        .from('holdings')
+        .select('ticker, qty, current_price, market_value, unrealized_pl, unrealized_plpc')
+        .eq('user_id', user.id)
+        .order('market_value', { ascending: false })
+        .limit(20);
+      if (holdings?.length) {
+        const lines = holdings.map(h =>
+          `${h.ticker}: ${h.qty} shares @ $${parseFloat(h.current_price ?? '0').toFixed(2)}, ` +
+          `$${parseFloat(h.market_value ?? '0').toFixed(0)} total, ` +
+          `${parseFloat(h.unrealized_plpc ?? '0') >= 0 ? '+' : ''}${(parseFloat(h.unrealized_plpc ?? '0') * 100).toFixed(1)}% unrealized`
+        ).join('\n');
+        portfolioContext = `\nClient Portfolio (cached):\nPositions:\n${lines}`;
+      } else {
+        portfolioContext = '\nThe user has no portfolio positions yet.';
+      }
     }
 
     let sentimentContext = '';

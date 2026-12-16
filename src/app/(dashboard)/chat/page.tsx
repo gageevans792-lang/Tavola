@@ -41,11 +41,10 @@ interface Message {
 }
 
 const SUGGESTED_PROMPTS = [
-  "What's my biggest risk right now?",
-  "Should I buy more of my top position?",
-  "How can I protect my portfolio from a crash?",
-  "How am I doing vs the S&P 500?",
-  "What would you buy with my available cash?",
+  "What's driving my portfolio today?",
+  "Should I rebalance my holdings?",
+  "What are the biggest risks in my positions?",
+  "Give me a market overview for today",
 ];
 
 function ActionCard({ action, onConfirm, onDismiss }: {
@@ -198,10 +197,7 @@ export default function ChatPage() {
                 {SUGGESTED_PROMPTS.map(prompt => (
                   <button
                     key={prompt}
-                    onClick={() => {
-                      setInput(prompt);
-                      setTimeout(() => inputRef.current?.focus(), 0);
-                    }}
+                    onClick={() => sendMessage(prompt)}
                     className="text-left border border-[#E2E8F0] bg-white px-4 py-3 text-[13px] text-[#0A1628] hover:border-[#0A1628] transition-colors"
                   >
                     {prompt}
