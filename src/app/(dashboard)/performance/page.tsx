@@ -221,16 +221,16 @@ export default function PerformancePage() {
             <div className="bg-white border border-[#E2E8F0] px-4 sm:px-8 py-16 text-center">
               <p className="text-[10px] tracking-[0.25em] uppercase text-[#B8960C] mb-4">No Data Yet</p>
               <h3 className="font-serif text-[24px] sm:text-[28px] font-light text-[#0A1628] mb-3">
-                Performance tracking begins with your first trade.
+                Performance tracking starts once you connect your portfolio.
               </h3>
               <p className="text-[14px] text-[#4A5568] max-w-sm mx-auto mb-8 leading-relaxed">
-                Once you make your first trade, Tavola will track your portfolio performance over time.
+                Link your brokerage account to begin tracking portfolio performance over time.
               </p>
               <a
-                href="/dashboard"
+                href="/settings"
                 className="inline-block bg-[#0A1628] text-white text-[11px] tracking-[0.2em] uppercase px-8 py-3 hover:bg-[#162035] transition-colors"
               >
-                Go to Dashboard
+                Connect Portfolio
               </a>
             </div>
           )}

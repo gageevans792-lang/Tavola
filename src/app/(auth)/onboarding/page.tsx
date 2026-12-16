@@ -224,6 +224,19 @@ export default function OnboardingPage() {
         console.error('[onboarding] FAILED to set onboarding_completed:', profErr.message, profErr.code, profErr.details);
       }
 
+      // Fire-and-forget: persist plan in background after onboarding completes
+      fetch('/api/ai/onboarding-plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          risk_level:      riskLevel,
+          goals:           goals.map((g) => g.replace(/_/g, ' ')),
+          time_horizon:    horizonLabel(horizon),
+          initial_deposit: depositAmt,
+          monthly_contrib: monthly,
+        }),
+      }).catch(() => {});
+
       setShowReady(true);
     } catch {
       router.push('/welcome');

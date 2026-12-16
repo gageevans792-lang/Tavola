@@ -529,18 +529,18 @@ export default function DashboardPage() {
           {!loading && holdings.length === 0 && (
             <section>
               <div className="bg-white border border-[#E2E8F0] px-8 py-12 text-center">
-                <p className="text-[10px] tracking-[0.25em] uppercase text-[#B8960C] mb-4">Get Started</p>
+                <p className="text-[10px] tracking-[0.25em] uppercase text-[#B8960C] mb-4">Welcome to Tavola</p>
                 <h3 className="font-serif text-[28px] font-light text-[#0A1628] mb-3 leading-tight">
-                  Start your AI investment journey.
+                  Connect your portfolio to get started.
                 </h3>
                 <p className="text-[14px] text-[#4A5568] max-w-sm mx-auto mb-8 leading-relaxed">
-                  Deposit funds and let Tavola AI build your portfolio with institutional-grade strategies.
+                  Link your brokerage account and let Tavola&apos;s AI begin managing your portfolio with institutional-grade strategies.
                 </p>
                 <a
-                  href="/deposit"
+                  href="/settings"
                   className="inline-block bg-[#B8960C] text-white text-[11px] tracking-[0.2em] uppercase px-8 py-3 hover:bg-[#9a7d0a] transition-colors"
                 >
-                  Deposit Now
+                  Connect Portfolio
                 </a>
               </div>
             </section>

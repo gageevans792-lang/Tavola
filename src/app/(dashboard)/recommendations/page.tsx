@@ -186,13 +186,17 @@ export default function RecommendationsPage() {
           ) : visible.length === 0 ? (
             <div className="bg-white border border-[#E2E8F0] px-8 py-16 text-center">
               <p className="text-[10px] tracking-[0.25em] uppercase text-[#B8960C] mb-4">
-                {filter === 'all' ? 'No Recommendations' : `No ${filter} recommendations`}
+                {filter === 'all' ? 'No Recommendations Yet' : `No ${filter} recommendations`}
               </p>
               <h3 className="font-serif text-2xl font-light text-[#0A1628] mb-3">
-                {filter === 'all' ? 'Nothing here yet.' : `No ${filter} recommendations.`}
+                {filter === 'all'
+                  ? 'Your AI is analyzing the market.'
+                  : `No ${filter} recommendations.`}
               </h3>
               <p className="text-sm text-[#4A5568] max-w-sm mx-auto leading-relaxed">
-                Generate recommendations from Analyze on the Dashboard or run AutoPilot.
+                {filter === 'all'
+                  ? 'Check back soon. Personalized recommendations will appear here once your AI completes its first analysis.'
+                  : 'Generate recommendations from Analyze on the Dashboard or run AutoPilot.'}
               </p>
             </div>
           ) : (
